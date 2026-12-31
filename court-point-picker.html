@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tennis court point picker</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f3f5f2; color: #172b25; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 76rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.4rem); }
+    p { margin: .4rem 0 1rem; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin: 1rem 0; }
+    .time { display: flex; gap: .6rem; align-items: center; flex: 1; min-width: 14rem; }
+    input[type="range"] { flex: 1; min-width: 7rem; accent-color: #146754; }
+    #position, output { font-variant-numeric: tabular-nums; }
+    canvas { display: block; width: 100%; height: auto; outline: 1px solid #81948a; cursor: crosshair; }
+    canvas[hidden] { display: none; }
+    button { border: 1px solid #6f877b; border-radius: .35rem; background: white; padding: .3rem .65rem; color: inherit; font: inherit; }
+    button:disabled { opacity: .45; }
+    textarea { display: block; width: 100%; min-height: 4.5rem; padding: .6rem; border: 1px solid #81948a; border-radius: .35rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Tennis court point picker</h1>
+    <p>Choose the original video, find a clear frame, and click the court intersections in order.</p>
+    <div class="controls">
+      <label>Video <input id="file" type="file" accept="video/*"></label>
+      <label class="time">Frame time <input id="timeline" type="range" min="0" max="0" step="0.01" value="0" disabled>
+        <output id="time" for="timeline">0.00 s</output>
+      </label>
+    </div>
+    <video id="video" muted preload="auto" hidden></video>
+    <canvas id="frame" hidden aria-label="Video frame for selecting pixel coordinates"></canvas>
+    <div class="controls">
+      <span id="position" role="status">Choose a local video to begin.</span>
+      <button id="undo" disabled>Undo last point</button>
+      <button id="clear" disabled>Clear points</button>
+    </div>
+    <label for="points">Pixel points in click order</label>
+    <textarea id="points" readonly spellcheck="false">[]</textarea>
+  </main>
+  <script>
+    const file = document.querySelector("#file");
+    const timeline = document.querySelector("#timeline");
+    const time = document.querySelector("#time");
+    const video = document.querySelector("#video");
+    const frame = document.querySelector("#frame");
+    const position = document.querySelector("#position");
+    const pointText = document.querySelector("#points");
+    const undo = document.querySelector("#undo");
+    const clear = document.querySelector("#clear");
+    const context = frame.getContext("2d");
+    const points = [];
+    let url;
+
+    function redraw() {
+      context.drawImage(video, 0, 0, frame.width, frame.height);
+      const size = Math.max(5, frame.width / 240);
+      for (const [index, [x, y]] of points.entries()) {
+        context.beginPath();
+        context.arc(x, y, size, 0, 2 * Math.PI);
+        context.fillStyle = "#fff375";
+        context.fill();
+        context.lineWidth = 2;
+        context.strokeStyle = "#172b25";
+        context.stroke();
+        context.font = `bold ${size * 2.5}px system-ui`;
+        context.strokeText(String(index + 1), x + size + 3, y - size);
+        context.fillText(String(index + 1), x + size + 3, y - size);
+      }
+      pointText.value = "[" + points.map((point) => JSON.stringify(point)).join(", ") + "]";
+      undo.disabled = clear.disabled = points.length === 0;
+    }
+
+    function pixelAt(event) {
+      const bounds = frame.getBoundingClientRect();
+      const x = Math.floor((event.clientX - bounds.left) * frame.width / bounds.width);
+      const y = Math.floor((event.clientY - bounds.top) * frame.height / bounds.height);
+      return [Math.max(0, Math.min(x, frame.width - 1)), Math.max(0, Math.min(y, frame.height - 1))];
+    }
+
+    file.addEventListener("change", () => {
+      if (!file.files.length) return;
+      if (url) URL.revokeObjectURL(url);
+      points.length = 0;
+      pointText.value = "[]";
+      frame.hidden = timeline.disabled = undo.disabled = clear.disabled = true;
+      timeline.value = 0;
+      time.value = "0.00 s";
+      position.textContent = "Opening video…";
+      url = URL.createObjectURL(file.files[0]);
+      video.src = url;
+    });
+
+    video.addEventListener("loadeddata", () => {
+      frame.width = video.videoWidth;
+      frame.height = video.videoHeight;
+      timeline.max = Math.max(0, video.duration - Number(timeline.step));
+      timeline.disabled = false;
+      frame.hidden = false;
+      redraw();
+      position.textContent = `${frame.width} × ${frame.height} pixels`;
+    });
+
+    video.addEventListener("error", () => {
+      position.textContent = "This browser could not decode the video. Try an MP4 in Edge or Chrome.";
+    });
+
+    timeline.addEventListener("input", () => {
+      time.value = `${Number(timeline.value).toFixed(2)} s`;
+      video.currentTime = Number(timeline.value);
+    });
+
+    video.addEventListener("seeked", () => {
+      points.length = 0;
+      redraw();
+    });
+
+    frame.addEventListener("pointermove", (event) => {
+      const [x, y] = pixelAt(event);
+      position.textContent = `x: ${x}   y: ${y}`;
+    });
+    frame.addEventListener("click", (event) => {
+      if (video.seeking) return;
+      points.push(pixelAt(event));
+      redraw();
+    });
+    undo.addEventListener("click", () => { points.pop(); redraw(); });
+    clear.addEventListener("click", () => { points.length = 0; redraw(); });
+  </script>
+</body>
+</html>

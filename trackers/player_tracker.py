@@ -68,3 +68,14 @@ class PlayerTracker:
             output_frames.append(frame)
 
         return output_frames
+
+    def draw_frame_crop(self, video_frames, lines):
+        output_frames = []
+
+        for frame in video_frames:
+            for line in lines:
+                x1, y1, x2, y2 = map(int, line)
+                cv2.line(frame, (x1, y1), (x2, y2), (255, 0, 0), 2)
+            output_frames.append(frame)
+
+        return output_frames
