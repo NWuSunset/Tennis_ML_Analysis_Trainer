@@ -13,29 +13,37 @@ Using references from the already built tennis deep learning analyzer work by ya
 
 ** Implement code for generating a court homography given existing manually selected video points. Which then needs to be upgraded to automatically detected court points (likely with ML model)
 
-## 1. Benchmark both players and map the court
+## 1. Player tracking (vision)
 
-1. Choosing two short segments from the existing footage, including a difficult far-player sequence. Use one for tuning and keep the other for evaluation. Mark both players' visibility and positions on sampled frames, with consecutive labels around dropouts to measure gaps.
-2. Compare the current full-frame detector with the same detector on a padded, manually selected far-court crop. Include room beyond the baseline and sidelines. Map crop detections back into full-frame pixels. Compare raw detections with tracked outputs so you can tell whether the detector missed the player or the tracker lost the ID. The crop preserves more of the available detail through resizing, while source blur and compression still limit visibility. [Ultralytics tracking documentation](https://docs.ultralytics.com/modes/track/)
-3. Click at least four well-spread court-line intersections with known court coordinates and fit a homography. Check its error on additional intersections held out from the fit. Project each player's estimated ground contact using the bottom center of the box as a baseline. Mark estimates as uncertain when feet are hidden and suppress measurements through major gaps. Use the court plane for player positions and visible bounce estimates. An airborne ball pixel gives a viewing ray, leaving its height and depth ambiguous in a single frame. [OpenCV homography guide](https://docs.opencv.org/4.x/d9/dab/tutorial_homography.html) · [World Tennis court rules](https://www.world.tennis/en/about-us/governance/rules-and-regulations/)
+1. Fixing issue where far players not detected via Yolo System, planning to implement crops along the court bounds to fix this (worked for test video) [Ultralytics tracking documentation](https://docs.ultralytics.com/modes/track/)
+2. ^Choosing two segments from the existing footage. One for tuning and keep the other for evaluation. Mark both players' visibility and positions on sampled frames, with consecutive labels around dropouts to measure gaps.
+3. Creating simple top down view homography showing player position on the court (Court tracking )
+
+**Milestone** player tracking using YOLO that doesn't loose any of the players from the given video.
+
+## Court tracking 
+
+1. Get the pixel positions of (a few) court point intersections (with known court coordinates) and fit a homography. Check its error on additional intersections held out from the fit. Project each player's estimated ground contact using the bottom center of the detection box as a baseline. Mark estimates as uncertain when feet are hidden and suppress measurements through major gaps. Use the court plane for player positions and visible bounce estimates. [OpenCV homography guide](https://docs.opencv.org/4.x/d9/dab/tutorial_homography.html) · [World Tennis court rules](https://www.world.tennis/en/about-us/governance/rules-and-regulations/)
 
 **Automatic calibration experiment.** Compare the pretrained TennisCourtDetector against the manual calibration on frames from the amateur clay clip. The detector predicts named court landmarks, which you can match to the same court template. Fit both homographies using corresponding landmarks and score both against the same independently clicked intersections held out of each fit. Record failures when landmarks are obscured or out of frame. For a fixed view, reuse a validated homography until the camera moves or the view changes. [Kosolapov's tennis analysis article](https://medium.com/@kosolapov.aetp/tennis-analysis-using-deep-learning-and-machine-learning-a5a74db7e2ee) · [TennisCourtDetector repository](https://github.com/yastrebksv/TennisCourtDetector)
 
-**Deliverable** — An annotated rally, a top-down court with player trails, and a baseline table showing visible-player recall by side, longest dropout, ID switches, false positives, and processing time. Keep the crop if it improves far-player coverage on the evaluation segment at an acceptable runtime cost.
+**Milestone/deliverable** — annotated rally, a top-down court with player trails, and a baseline table showing visible-player recall by side, longest dropout, ID switches, false positives, and processing time. Keep the crop if it improves far-player coverage on the evaluation segment at an acceptable runtime cost.
 
-## 2. Measure 2D ball tracking early
 
-Start this once the player benchmark is running. Label ball centers and visibility frame by frame on a few short rallies. Include some frames where the ball is out of view so you can count false detections on those frames. Run a generic sports-ball detector as a baseline and compare it with the article's pretrained PyTorch implementation of TrackNet on the same clips. Score both in original frame coordinates. Keep complete clips separate for tuning and evaluation, then add footage from another session as it becomes available. TrackNet uses consecutive frames to help locate small, blurred balls. [TrackNet paper](https://arxiv.org/abs/1907.03698) · [TrackNet implementation and weights](https://github.com/yastrebksv/TrackNet)
+## 3. ball tracking (vision)
+
+1. Perhaps Label ball centers and visibility frame by frame on a few short rallies. Include some frames where the ball is out of view to count false detections on those frames. Run a sports-ball detectors (e.g. YOLO) with pretrained PyTorch implementation of TrackNet. Score both in original frame coordinates. Keep complete clips separate for tuning and evaluation, then add footage from another session as it becomes available. TrackNet uses consecutive frames to help locate small, blurred balls. [TrackNet paper](https://arxiv.org/abs/1907.03698) · [TrackNet implementation and weights](https://github.com/yastrebksv/TrackNet)
+2. Add the ball to the top down display (An airborne ball pixel just results a viewing ray, leaving its height and depth ambiguous in a single frame.)
 
 **Deliverable** — A ball trail and a table with precision and recall at a stated pixel tolerance, median center error, and gap duration, including separate results for the far side. Record measured points, estimates, and missing observations explicitly. Use the failure cases to decide whether the next investment is better footage, better detection, or better tracking between detections.
 
 **Offline bounce review.** Once ball tracks are usable, label a few bounce frames and try the reference project's CatBoost detector. Score bounce-event precision and recall with exact-frame and one-frame-tolerance matching. The detector uses trajectory samples after the candidate bounce, so any live use would carry a confirmation delay. The interception controller needs an estimate of where and when it can meet the ball before the capture window closes. [Bounce detection in the article](https://medium.com/@kosolapov.aetp/tennis-analysis-using-deep-learning-and-machine-learning-a5a74db7e2ee) · [TennisProject reference pipeline](https://github.com/yastrebksv/TennisProject)
 
-## 3. Build and test the interception simulator
+## 4. Build and test simple python interception simulator (perhaps in parallel to vision development)
 
 **First scenario.** A scripted opponent on the far side feeds a ball across the net. A robot on the near side moves in court X/Y and attempts one catch after the first bounce. Its capture sphere is mounted at a fixed height above the base. Start with a fixed camera behind the near baseline, matching the video used for player tracking. Use metres and seconds in the simulator, with the far-left singles corner as the origin and Z pointing up.
 
-### 3.1 Establish what the robot can reach
+### 4.1 Establish what the robot can reach
 
 Build a small Python simulation with gravity, a ground bounce, the robot's starting pose, speed and acceleration limits, and a bounded driving area. Treat the capture sphere as a scoring volume. A catch occurs when the ball centre enters it during the allowed window. Check between simulation ticks so fast crossings still count. Start with one repeatable feed, then add easy catches, late launches, wide balls, and shots outside the robot's reach.
 
@@ -43,13 +51,13 @@ Compare a stationary robot, a robot that chases the ball's current X/Y, and a ro
 
 **Pass condition** — The robot collects the easy feed repeatedly, fails the deliberately unreachable case, and reports catch rate on the reachable set, closest approach, and the time available to move.
 
-### 3.2 Test estimates before rendering cameras
+### 4.2 Test estimates before rendering cameras
 
 Replay the same shots through an observation interface. Start with exact simulated measurements, then add timestamped position noise, missed frames, and delivery delay. The controller gets only observations that have arrived by its current tick. Keep simulator ground truth available to the scorer so it can measure the position and timing errors of predicted intercepts. Start with a simple velocity or ballistic fit and update the prediction as measurements arrive. Include a response for stale observations or a shot the robot cannot reach.
 
 **Pass condition** — Produce a table of catch rate and median and 95th-percentile intercept error across several delay and noise settings. Use it to set the camera and detection accuracy goals for the next step.
 
-### 3.3 Add rendered observations in Isaac Sim
+### 4.3 Add rendered observations in Isaac Sim (or similar)
 
 Create a metric court with painted lines, a net, a ball, a scripted moving opponent, and a simple robot proxy. Reproduce the Python shot scenarios before adding a detailed chassis. Give physics, cameras, and control explicit update rates, and record capture and delivery times. Save the camera calibration and simulator truth for each run. Use physics substeps or continuous collision detection where appropriate, and check that the recorded ball path and bounce agree with the intended scenario. [Isaac Sim camera sensors](https://docs.isaacsim.omniverse.nvidia.com/6.0.0/sensors/isaacsim_sensors_camera.html) · [Isaac Sim physics fundamentals](https://docs.isaacsim.omniverse.nvidia.com/6.0.1/physics/simulation_fundamentals.html)
 
@@ -60,11 +68,11 @@ Create a metric court with painted lines, a net, a ball, a scripted moving oppon
 
 **Pass condition** — Run the same shot suite with simulated state and with the rendered-camera pipeline. Report court landmark error, opponent position error, 3D ball and intercept error, observation age, and catch rate. Log any simulator-provided calibration or robot pose used during the run.
 
-### 3.4 Train on the failures you can measure
+### 4.4 Train on the failures you can measure
 
 Start with pretrained models and the physics-based controller. Vary ball speed and landing position, opponent motion, camera pose, lighting, surface colour, and occlusions on seeded runs. If ball or court detection is the limiting factor, generate labelled image sequences for that specific model with Replicator and test improvements on held-out simulated clips and the original amateur footage. Keep complete rallies or camera setups together when making splits. Consider training a control policy after the same benchmark shows a repeatable limit in the physics-based controller. [Isaac Sim synthetic data and evaluation](https://docs.isaacsim.omniverse.nvidia.com/latest/introduction/reference_architecture.html)
 
-## 4. Connect the shared pipeline to two outputs
+## 5. Connect the shared pipeline to two outputs
 
 - **Offline player review.** Produce a video with a synchronized court map and one review question the player can verify, such as how they recover toward their usual rally position after being pulled wide. Start with manually marked rally boundaries and show tracking gaps. Add near-player pose on selected clips when it answers a specific coaching question. Add live input after the recorded workflow is repeatable.
 - **Vision-driven interception.** Use the simulator benchmark to test the same court, player, and ball observations that feed the offline tool. Run the control loop using only observations available at the time of each decision.
